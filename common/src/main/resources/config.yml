@@ -1,0 +1,42 @@
+# Совпадение означает только то, что клиент сообщил идентификатор.
+# При true React получает +1 VL за совпадение бренда и канала запрещённого мода.
+violations: false
+alert: 'Клиент сообщил идентификатор мода — {mod}'
+
+history:
+  days: 30
+  limit: 20
+
+# Одно действие на строку. По умолчанию только alert.
+# Варианты: alert, none, {kick: 'Причина'}, {command: 'say %player% — %mod%'}.
+# У отдельной сигнатуры можно заменить список действий через id и actions.
+mods:
+  Fabric:
+    forbidden: false
+    signatures: ['brand:fabric', 'namespace:fabric']
+    actions: [alert]
+  Forge:
+    forbidden: false
+    signatures: ['brand:forge', 'namespace:forge', 'namespace:fml']
+    actions: [alert]
+  NeoForge:
+    forbidden: false
+    signatures: ['brand:neoforge', 'namespace:neoforge']
+    actions: [alert]
+  Simple Voice Chat:
+    forbidden: false
+    signatures: ['namespace:voicechat']
+    actions: [alert]
+  WorldEdit CUI:
+    forbidden: false
+    signatures:
+      - id: 'channel:worldedit:cui'
+        actions: [alert]
+  LabyMod:
+    forbidden: false
+    signatures: ['brand:labymod', 'namespace:labymod']
+    actions: [alert]
+  Meteor:
+    forbidden: false
+    signatures: ['namespace:meteor-client', 'brand:meteor', 'brand:meteor-client']
+    actions: [alert]
