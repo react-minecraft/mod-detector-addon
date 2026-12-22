@@ -1,0 +1,49 @@
+[versions]
+
+paper-api = "1.16.5-R0.1-SNAPSHOT"
+
+# React commit on react-minecraft/plugin, built by JitPack.
+react = "df00c45"
+actions = "2.2.2"
+schedula = "2.0.1"
+
+packetevents = "2.13.0"
+configurate = "4.2.0"
+cloud-core = "2.0.0"
+adventure-api = "4.10.0"
+jetbrains-annotations = "24.1.0"
+
+junit = "6.1.3"
+junit-platform = "6.1.3"
+
+shadow = "9.6.1"
+
+netty = "4.1.72.Final"
+menu = "3a51a7a"
+slf4j = "2.0.17"
+
+[libraries]
+netty = { module = "io.netty:netty-buffer", version.ref = "netty" }
+menu = { module = "com.github.react-minecraft:menu-addon", version.ref = "menu" }
+slf4j = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
+
+paper-api = { module = "com.destroystokyo.paper:paper-api", version.ref = "paper-api" }
+
+react-api = { module = "com.github.react-minecraft.plugin:react-api", version.ref = "react" }
+react-common = { module = "com.github.react-minecraft.plugin:react-common", version.ref = "react" }
+actions = { module = "com.github.g4vrk:FunctionalActions", version.ref = "actions" }
+schedula-common = { module = "com.github.g4vrk.Schedula:common", version.ref = "schedula" }
+
+packetevents = { module = "com.github.retrooper:packetevents-api", version.ref = "packetevents" }
+configurate-yaml = { module = "org.spongepowered:configurate-yaml", version.ref = "configurate" }
+cloud-core = { module = "org.incendo:cloud-core", version.ref = "cloud-core" }
+adventure-api = { module = "net.kyori:adventure-api", version.ref = "adventure-api" }
+jetbrains-annotations = { module = "org.jetbrains:annotations", version.ref = "jetbrains-annotations" }
+
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit-platform" }
+
+[plugins]
+
+shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
