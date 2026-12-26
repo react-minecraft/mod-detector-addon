@@ -17,6 +17,18 @@ public final class FindingList {
     private volatile @Nullable ModRule suspect;
     private volatile @Nullable ModRule corroborated;
 
+    /**
+     * Clears matches without allowing a second brand on the same connection.
+     * The caller must serialize this operation with packet processing.
+     */
+    public @NotNull FindingList afterReload() {
+
+        final FindingList next = new FindingList();
+        next.branded = branded;
+        return next;
+
+    }
+
     void record(
             final @Nullable ModRule rule,
             final boolean fromBrand

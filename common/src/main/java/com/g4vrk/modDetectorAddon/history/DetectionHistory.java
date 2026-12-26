@@ -5,6 +5,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -50,10 +51,13 @@ public final class DetectionHistory implements AutoCloseable {
 
     }
 
-    public void configure(
+    public synchronized void configure(
             final @NotNull HistoryPolicy replacement
     ) {
 
+        if (worker.isShutdown()) {
+            return;
+        }
         worker.execute(() -> {
             policy = replacement;
             prune();
@@ -78,13 +82,16 @@ public final class DetectionHistory implements AutoCloseable {
 
     }
 
-    private @NotNull CompletableFuture<List<Detection>> update(
+    private synchronized @NotNull CompletableFuture<List<Detection>> update(
             final @NotNull String player,
             final @Nullable Detection added
     ) {
 
         if (!ActionPlan.safeName(player)) {
             return CompletableFuture.completedFuture(List.of());
+        }
+        if (worker.isShutdown()) {
+            return CompletableFuture.failedFuture(new IllegalStateException("History worker is closed"));
         }
         return CompletableFuture.supplyAsync(() -> {
             if (policy == null) {
@@ -120,6 +127,10 @@ public final class DetectionHistory implements AutoCloseable {
             prepare();
             try (final var files = Files.newDirectoryStream(directory, "player-*.dat")) {
                 for (final Path file : files) {
+                    final String name = file.getFileName().toString();
+                    if (!ActionPlan.safeName(name.substring("player-".length(), name.length() - ".dat".length()))) {
+                        continue;
+                    }
                     try {
                         new HistoryFile(file).update(policy, clock.millis(), null);
                     } catch (final IOException error) {
@@ -127,6 +138,8 @@ public final class DetectionHistory implements AutoCloseable {
                     }
                 }
             }
+        } catch (final DirectoryIteratorException error) {
+            failure.accept(error.getCause());
         } catch (final IOException error) {
             failure.accept(error);
         }
@@ -136,7 +149,9 @@ public final class DetectionHistory implements AutoCloseable {
     @Override
     public void close() {
 
-        worker.shutdown();
+        synchronized (this) {
+            worker.shutdown();
+        }
         try {
             if (!worker.awaitTermination(5, TimeUnit.SECONDS)) {
                 failure.accept(new IOException("History worker still draining"));

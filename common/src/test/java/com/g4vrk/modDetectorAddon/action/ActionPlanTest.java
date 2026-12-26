@@ -34,6 +34,24 @@ final class ActionPlanTest {
     }
 
     @Test
+    void silentFirstMatchCannotBecomeAViolationAfterReload() throws Exception {
+
+        final ActionLedger session = new ActionLedger();
+        final ModRule silent = new ModRule("A", true, parse("[none]"));
+        final ModRule replacement = new ModRule("A", true);
+        assertTrue(session.claim(silent, false));
+        assertFalse(session.claim(replacement, false));
+        assertFalse(session.permitsViolation(replacement));
+
+        final ActionLedger reconnect = new ActionLedger();
+        assertFalse(reconnect.claim(silent, true));
+        assertTrue(reconnect.claim(replacement, false));
+        assertTrue(reconnect.permitsViolation(replacement));
+        assertFalse(reconnect.permitsViolation(silent));
+
+    }
+
+    @Test
     void bypassPreventsActionsAndDoesNotClaimTheMatch() {
 
         final ActionLedger session = new ActionLedger();

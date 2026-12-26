@@ -19,6 +19,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -37,7 +38,7 @@ public final class DetectorListener extends PacketListenerAbstract implements Li
     private final ConcurrentMap<UUID, ClientSession> online = new ConcurrentHashMap<>();
     private final AddonEnvironment environment;
     private final DetectionHistory history;
-    private volatile @Nullable DetectorConfig config;
+    private @Nullable DetectorConfig config;
     private volatile boolean closed;
 
     public DetectorListener(
@@ -59,12 +60,6 @@ public final class DetectorListener extends PacketListenerAbstract implements Li
     public @NotNull AddonEnvironment environment() {
 
         return environment;
-
-    }
-
-    @Nullable DetectorConfig config() {
-
-        return config;
 
     }
 
@@ -92,20 +87,19 @@ public final class DetectorListener extends PacketListenerAbstract implements Li
 
         if (!closed) {
             history.configure(replacement.history());
-            config = null;
-            connections.values().forEach(ClientSession::reset);
             config = replacement;
+            connections.values().forEach(session -> session.reset(replacement));
         }
 
     }
 
     @Override
-    public void onUserConnect(
+    public synchronized void onUserConnect(
             final @NotNull UserConnectEvent event
     ) {
 
         if (!closed && !event.isCancelled()) {
-            connections.putIfAbsent(event.getUser(), new ClientSession(this));
+            connections.computeIfAbsent(event.getUser(), user -> new ClientSession(this, user, config));
         }
 
     }
@@ -139,7 +133,7 @@ public final class DetectorListener extends PacketListenerAbstract implements Li
 
     }
 
-    public void attach(
+    public synchronized void attach(
             final @NotNull PlatformPlayer player
     ) {
 
@@ -150,17 +144,29 @@ public final class DetectorListener extends PacketListenerAbstract implements Li
         if (user == null || !player.uniqueId().equals(user.getUUID())) {
             return;
         }
-        final ClientSession session = connections.computeIfAbsent(user, ignored -> new ClientSession(this));
+        final ClientSession session = connections.computeIfAbsent(user, key -> new ClientSession(this, key, config));
         online.put(player.uniqueId(), session);
         session.attach(player, user.getClientVersion().getReleaseName());
-        if (connections.get(user) != session || closed) {
-            online.remove(player.uniqueId(), session);
+
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public synchronized void quit(
+        final @NotNull PlayerQuitEvent event
+    ) {
+
+        final UUID id = event.getPlayer().getUniqueId();
+        final ClientSession session = online.get(id);
+        if (session != null && session.owns(event.getPlayer())) {
+            online.remove(id, session);
+            connections.remove(session.user(), session);
+            session.detach();
         }
 
     }
 
     @Override
-    public void onUserDisconnect(
+    public synchronized void onUserDisconnect(
             final @NotNull UserDisconnectEvent event
     ) {
 
@@ -180,12 +186,14 @@ public final class DetectorListener extends PacketListenerAbstract implements Li
 
     }
 
-    public synchronized void close() {
+    public void close() {
 
-        closed = true;
-        config = null;
-        connections.clear();
-        online.clear();
+        synchronized (this) {
+            closed = true;
+            config = null;
+            connections.clear();
+            online.clear();
+        }
         history.close();
 
     }

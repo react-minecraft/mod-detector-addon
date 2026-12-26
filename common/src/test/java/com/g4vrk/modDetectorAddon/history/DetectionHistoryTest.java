@@ -4,6 +4,7 @@ import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -11,6 +12,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -58,6 +60,45 @@ final class DetectionHistoryTest {
             assertTrue(history.recent("Other").join().isEmpty());
             assertFalse(Files.exists(file));
         }
+
+    }
+
+    @Test
+    void neverOverwritesRowsBeyondACorruptCount() throws IOException {
+
+        final Path path = directory.resolve("player-nori.dat");
+        final HistoryFile file = new HistoryFile(path);
+        final HistoryPolicy policy = new HistoryPolicy(1, 2);
+        final Detection row = new Detection("One", NOW, "1.16.5");
+        file.update(policy, NOW, row);
+        final byte[] damaged = Files.readAllBytes(path);
+        damaged[0] = 0;
+        Files.write(path, damaged);
+        assertThrows(IOException.class, () -> file.update(policy, NOW, row));
+        assertArrayEquals(damaged, Files.readAllBytes(path));
+
+    }
+
+    @Test
+    void expiryIgnoresFilesThatCannotBelongToAPlayer() throws IOException {
+
+        final Path path = Files.createDirectory(directory.resolve("history")).resolve("player-nori-backup.dat");
+        new HistoryFile(path).update(new HistoryPolicy(1, 2), NOW, new Detection("One", NOW, "1.16.5"));
+        try (final DetectionHistory history = open(NOW + 86_400_001, 2)) {
+            history.recent("Other").join();
+            assertTrue(Files.isRegularFile(path));
+        }
+
+    }
+
+    @Test
+    void lateRequestsDoNotSubmitWorkAfterShutdown() {
+
+        final DetectionHistory history = open(NOW, 2);
+        history.close();
+        history.record("Nori", new Detection("One", NOW, "1.16.5"));
+        assertTrue(history.recent("Nori").isCompletedExceptionally());
+        assertFalse(Files.exists(directory.resolve("history/player-nori.dat")));
 
     }
 

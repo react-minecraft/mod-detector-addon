@@ -93,7 +93,11 @@ public final class PayloadScanner {
         if (low < 128) {
             return low;
         }
-        return low == 128 && start + 1 < end && data.getByte(start + 1) == 1 ? 128 : -1;
+        if (start + 1 >= end) {
+            return -1;
+        }
+        final int high = data.getUnsignedByte(start + 1);
+        return high > 0 && high < 128 ? (high << 7) | (low & 127) : -1;
 
     }
 

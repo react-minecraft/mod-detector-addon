@@ -12,12 +12,14 @@ import com.g4vrk.react.api.extension.environment.AddonEnvironment;
 import com.g4vrk.react.api.platform.player.PlatformPlayer;
 import com.g4vrk.react.player.TrackedPlayerImpl;
 import com.g4vrk.schedula.task.TickSchedule;
+import com.github.retrooper.packetevents.protocol.player.User;
 import io.netty.buffer.ByteBuf;
+import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Owned by one PacketEvents connection. Only new evidence can schedule work.
+ * Owned by one PacketEvents connection. Its monitor guards packet scans, reloads and pending work.
  * Identity, permissions and React state are checked on the player's entity scheduler.
  */
 final class ClientSession {
@@ -27,35 +29,60 @@ final class ClientSession {
 
     private final PacketBudget budget = new PacketBudget();
     private final DetectorListener listener;
+    private final User user;
+    private @Nullable DetectorConfig config;
+    private boolean scheduled;
     private volatile FindingList findings = new FindingList();
     private final ActionLedger ledger = new ActionLedger();
-    private volatile @Nullable PlatformPlayer player;
+    private @Nullable PlatformPlayer player;
     private String version = "unknown";
     private boolean flagged;
 
     ClientSession(
-            final @NotNull DetectorListener listener
+        final @NotNull DetectorListener listener,
+        final @NotNull User user,
+        final @Nullable DetectorConfig config
     ) {
 
         this.listener = listener;
+        this.user = user;
+        this.config = config;
 
     }
 
-    void attach(
-            final @NotNull PlatformPlayer owner,
-            final @NotNull String version
+    @NotNull User user() {
+
+        return user;
+
+    }
+
+    synchronized boolean owns(
+        final @NotNull Player handle
     ) {
 
+        return player != null && player.handle() == handle;
+
+    }
+
+    synchronized void attach(
+        final @NotNull PlatformPlayer owner,
+        final @NotNull String version
+    ) {
+
+        if (player != null && player.handle() == owner.handle()) {
+            return;
+        }
         this.version = version;
         player = owner;
+        scheduled = false;
         final FindingList current = findings;
         if (current.size() != 0) {
-            schedule(current);
+            schedule(current, 0);
         }
 
     }
 
-    @Nullable PlatformPlayer detach() {
+    synchronized @Nullable PlatformPlayer detach() {
 
         final PlatformPlayer previous = player;
         player = null;
@@ -69,21 +96,24 @@ final class ClientSession {
 
     }
 
-    void reset() {
+    synchronized void reset(
+        final @NotNull DetectorConfig replacement
+    ) {
 
-        findings = new FindingList();
+        config = replacement;
+        findings = findings.afterReload();
+        scheduled = false;
 
     }
 
-    void receive(
-            final @NotNull ByteBuf buffer
+    synchronized void receive(
+        final @NotNull ByteBuf buffer
     ) {
 
         if (!budget.admit(buffer.readableBytes(), System.nanoTime())) {
             return;
         }
         final FindingList current = findings;
-        final DetectorConfig config = listener.config();
         if (config == null) {
             return;
         }
@@ -91,30 +121,41 @@ final class ClientSession {
         final ModRule corroborated = current.corroborated();
         config.scanner().scan(buffer, current);
         if (count != current.size() || config.violations() && corroborated != current.corroborated()) {
-            schedule(current);
+            schedule(current, 0);
         }
 
     }
 
     private void schedule(
-            final @NotNull FindingList current
+        final @NotNull FindingList current,
+        final int attempt
     ) {
 
         final PlatformPlayer owner = player;
-        if (owner != null && listener.active(this, owner)) {
-            listener.environment().scheduler().scheduleEntity(owner, () -> publish(owner, current, 0), AFTER_JOIN);
+        if (!scheduled && owner != null && listener.active(this, owner)) {
+            listener.environment().scheduler().scheduleEntity(owner, () -> publish(owner, current, attempt), attempt == 0 ? AFTER_JOIN : RETRY);
+            scheduled = true;
         }
 
     }
 
     private void publish(
-            final @NotNull PlatformPlayer owner,
-            final @NotNull FindingList current,
-            final int attempt
+        final @NotNull PlatformPlayer owner,
+        final @NotNull FindingList current,
+        final int attempt
     ) {
 
-        final DetectorConfig config = listener.config();
-        if (config == null || current != findings || player != owner || !listener.active(this, owner) || !owner.online()) {
+        final DetectorConfig snapshot;
+        final String clientVersion;
+        synchronized (this) {
+            if (current != findings || player != owner || config == null) {
+                return;
+            }
+            scheduled = false;
+            snapshot = config;
+            clientVersion = version;
+        }
+        if (!listener.active(this, owner) || !owner.online()) {
             return;
         }
         final AddonEnvironment environment = listener.environment();
@@ -123,8 +164,10 @@ final class ClientSession {
             return;
         }
         if (!tracked.dataReady()) {
-            if (attempt < 5) {
-                environment.scheduler().scheduleEntity(owner, () -> publish(owner, current, attempt + 1), RETRY);
+            synchronized (this) {
+                if (attempt < 5 && current == findings && player == owner) {
+                    schedule(current, attempt + 1);
+                }
             }
             return;
         }
@@ -133,17 +176,20 @@ final class ClientSession {
         final ModRule confirmed = current.corroborated();
         final int count = current.size();
         for (int i = 0; i < count; i++) {
+            if (current != findings || !listener.active(this, owner)) {
+                return;
+            }
             final ModRule rule = current.entry(i);
             final boolean first = ledger.claim(rule, bypassed);
-            final boolean flag = !bypassed && !flagged && config.violations() && confirmed == rule && !rule.actions().silent();
+            final boolean flag = !bypassed && !flagged && snapshot.violations() && confirmed == rule && ledger.permitsViolation(rule);
             if (!first && !flag) {
                 continue;
             }
             flagged |= flag;
             if (first) {
-                listener.history().record(owner.name(), new Detection(rule.name(), System.currentTimeMillis(), version));
+                listener.history().record(owner.name(), new Detection(rule.name(), System.currentTimeMillis(), clientVersion));
             }
-            check.reportMatch(config.alert().replace("{mod}", rule.name()), flag, first && rule.actions().alert());
+            check.reportMatch(snapshot.alert().replace("{mod}", rule.name()), flag, first && rule.actions().alert());
             if (first) {
                 ActionExecutor.execute(listener, this, owner, rule);
             }

@@ -72,6 +72,43 @@ final class PayloadScannerTest {
     }
 
     @Test
+    void longUnknownBrandCannotBeReplacedByAKnownBrand() {
+
+        final ByteBuf frame = packet(BRAND, "");
+        try {
+            frame.writeByte(129).writeByte(1).writeBytes("a".repeat(129).getBytes(US_ASCII));
+            scanner.scan(frame, findings);
+        } finally {
+            frame.release();
+        }
+        scan(BRAND, "\006client");
+        assertEquals(0, findings.size());
+        scan("mod:hello", "");
+        assertNull(findings.corroborated());
+
+    }
+
+    @Test
+    void reloadClearsMatchesWithoutAcceptingAnotherBrand() {
+
+        scan("mod:lib", "");
+        scan(BRAND, "\007vanilla");
+        final FindingList next = findings.afterReload();
+        assertEquals(0, next.size());
+        final ByteBuf frame = packet(BRAND, "\006client");
+        try {
+            scanner.scan(frame, next);
+            assertEquals(0, next.size());
+            final FindingList fresh = new FindingList().afterReload();
+            scanner.scan(frame, fresh);
+            assertSame(CLIENT, fresh.entry(0));
+        } finally {
+            frame.release();
+        }
+
+    }
+
+    @Test
     void rejectsTruncatedOversizedAndMalformedInputsAtomically() {
 
         for (final String bad : new String[]{"", ":id", "x:", "x:A", "x:a:b", "b d:id", "x:y\0", "x:y\0\0z:a", "x:" + "a".repeat(127)}) {

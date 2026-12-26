@@ -3,6 +3,8 @@ package com.g4vrk.modDetectorAddon.history;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -41,17 +43,20 @@ final class HistoryFile {
             rows.add(added);
         }
         int previous = 0;
-        if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+        if (!Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
             if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 65536) {
                 throw new IOException("Invalid history file");
             }
-            try (final var input = new DataInputStream(Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS))) {
+            try (final var input = new DataInputStream(new BufferedInputStream(Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)))) {
                 previous = input.readUnsignedByte();
                 for (int i = 0; i < previous; i++) {
                     final Detection row = new Detection(input.readUTF(), input.readLong(), input.readUTF());
                     if (row.timestamp() >= cutoff && rows.size() < policy.limit()) {
                         rows.add(row);
                     }
+                }
+                if (input.read() != -1) {
+                    throw new IOException("Invalid history file");
                 }
             }
         }
@@ -72,7 +77,7 @@ final class HistoryFile {
         }
         final Path temp = Files.createTempFile(file.getParent(), "history-", ".tmp");
         try {
-            try (final var output = new DataOutputStream(Files.newOutputStream(temp))) {
+            try (final var output = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(temp)))) {
                 output.writeByte(rows.size());
                 for (final Detection row : rows) {
                     output.writeUTF(row.mod());

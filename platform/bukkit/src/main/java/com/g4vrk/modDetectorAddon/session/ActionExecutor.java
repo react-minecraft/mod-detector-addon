@@ -35,7 +35,7 @@ final class ActionExecutor {
         final var environment = listener.environment();
         environment.scheduler().schedule(() -> {
             for (final String command : commands) {
-                if (!listener.active(session, owner)) {
+                if (!allowed(listener, session, owner)) {
                     return;
                 }
                 try {
@@ -46,16 +46,30 @@ final class ActionExecutor {
             }
             if (kick != null && listener.active(session, owner)) {
                 environment.scheduler().scheduleEntity(owner, () -> {
-                    if (listener.active(session, owner) && owner.online()
-                            && !PermissionKey.hasBypassForCheck(owner, "mod-detector")
-                            && environment.players().get(owner.uniqueId()) instanceof final TrackedPlayerImpl tracked
-                            && tracked.platform().handle() == owner.handle() && !tracked.bypassed("mod-detector")) {
+                    if (allowed(listener, session, owner) && owner.online()
+                            && !PermissionKey.hasBypassForCheck(owner, "mod-detector")) {
                         final Player player = (Player) owner.handle();
                         player.kick(Component.text(kick.replace("%player%", owner.name()).replace("%mod%", rule.name())));
                     }
                 }, TickSchedule.instant());
             }
         }, TickSchedule.instant());
+
+    }
+
+    /**
+     * Only consults React's registry and cached bypass state on the global scheduler.
+     * Bukkit permission checks stay on the entity scheduler.
+     */
+    private static boolean allowed(
+        final @NotNull DetectorListener listener,
+        final @NotNull ClientSession session,
+        final @NotNull PlatformPlayer owner
+    ) {
+
+        return listener.active(session, owner)
+                && listener.environment().players().get(owner.uniqueId()) instanceof final TrackedPlayerImpl tracked
+                && tracked.platform().handle() == owner.handle() && !tracked.bypassed("mod-detector");
 
     }
 
